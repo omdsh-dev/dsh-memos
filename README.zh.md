@@ -10,9 +10,9 @@
 - **memos_search** — 按关键词（匹配正文）和/或标签搜索笔记，返回摘要列表（id、摘要、标签、时间），支持分页与排序。
 - **memos_list** — 按时间倒序浏览最近笔记，支持分页（`pageToken`）。
 - **memos_get** — 按 id 读取单条笔记的完整内容（含标签、附件清单、创建/更新时间）。
-- **memos_config** — 配置 `serverUrl`（实例地址）和 `accessToken`（PAT）；`reset: true` 清除凭据。
+- **memos_config** — 配置 `serverUrl`（实例地址）和 `accessToken`（PAT）；`reset: true` 清除凭据。只改 `serverUrl` 会清空已存 PAT（旧令牌不跟随新主机），换地址需在同一次调用里同时给新 token。
 - **memos_status** — 查看是否已配置、服务器地址与令牌掩码、配置文件路径，不回显完整令牌。
-- 凭据持久化到 `~/.dsh/dsh-memos.json`（权限 0600）。
+- 凭据持久化到 `$DSH_HOME/dsh-memos.json`（默认 `~/.dsh`，权限 0600）。
 - 系统提示公告：agent 知道何时该用这个插件。
 - **只读设计**：插件不提供任何写入/修改/删除能力，PAT 泄露的风险面最小。
 

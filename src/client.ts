@@ -115,11 +115,11 @@ window.__ModuleLoader__.load({
 		var DICT_EN: Record<string, string> = {
 			"settings": "Memos",
 			"loading": "Loading…",
-			"form.note": "Credentials live on this machine in ~/.dsh/dsh-memos.json (mode 0600); the browser only holds them in memory. Agent tools and this panel share that config.",
+			"form.note": "Credentials live on this machine in $DSH_HOME/dsh-memos.json (default ~/.dsh, mode 0600); the browser only holds them in memory. Agent tools and this panel share that config.",
 			"form.serverUrl": "Server URL",
 			"form.accessToken": "Access token",
 			"form.tokenNew": "Create one in memos → Settings → Access Tokens",
-			"form.tokenKeep": "leave blank to keep",
+			"form.tokenKeep": "leave blank to keep (required when the server URL changes)",
 			"form.save": "Save and test",
 			"form.saved": "Saved — connection OK.",
 			"form.failed": "Connection failed",
@@ -136,11 +136,11 @@ window.__ModuleLoader__.load({
 		var DICT_ZH: Record<string, string> = {
 			"settings": "Memos 笔记",
 			"loading": "加载中…",
-			"form.note": "凭据保存在本机 ~/.dsh/dsh-memos.json（权限 0600），浏览器只在内存中持有；agent 工具与设置面板共用这份配置。",
+			"form.note": "凭据保存在本机 $DSH_HOME/dsh-memos.json（默认 ~/.dsh，权限 0600），浏览器只在内存中持有；agent 工具与设置面板共用这份配置。",
 			"form.serverUrl": "服务器地址",
 			"form.accessToken": "访问令牌",
 			"form.tokenNew": "在 memos「设置 → Access Tokens」创建",
-			"form.tokenKeep": "留空保持不变",
+			"form.tokenKeep": "留空保持不变（更换服务器地址时需重填）",
 			"form.save": "保存并测试",
 			"form.saved": "已保存——连接正常。",
 			"form.failed": "连接失败",
@@ -294,6 +294,7 @@ window.__ModuleLoader__.load({
 					h("label", { className: "dsm-label" }, t("form.accessToken")),
 					h("input", {
 						className: "dsm-input",
+						type: "password",
 						placeholder: tokenPlaceholder,
 						value: accessToken,
 						onChange: (event) => setAccessToken(event.target.value)
@@ -319,12 +320,13 @@ window.__ModuleLoader__.load({
 		const inject = ["slots", "locale"];
 		/** Minimal client context surface used by this panel. */
 		interface ClientContext {
+			effect(body: () => (() => void) | void, label?: string): unknown;
 			slots: {
 				inject(name: string, callback: () => unknown): unknown;
 				register(definition: { name: string; id: string; order: number; label: () => string }, component: unknown): unknown;
 			};
 			locale: {
-				register(plugin: string, locale: string, dict: Record<string, string>): unknown;
+				register(plugin: string, locale: string, dict: Record<string, string>): () => void;
 				bind(plugin: string): (key: string) => string;
 			};
 		}
@@ -334,13 +336,33 @@ window.__ModuleLoader__.load({
 		 */
 		function apply(ctx: ClientContext) {
 			// Locale first, and in its own guard: a locale failure must never
-			// cost us the settings panel (t falls back to the dict key).
+			// cost us the settings panel (t falls back to the dict key). The
+			// dictionaries ride on ctx.effect so a hot reload disposes the old
+			// ones before apply runs again — otherwise the second register
+			// throws `already has locale` and bind is skipped.
 			try {
 				if (ctx.locale !== undefined) {
-					ctx.locale.register("dsh-memos", "en", DICT_EN);
-					ctx.locale.register("dsh-memos", "zh", DICT_ZH);
-					ctx.locale.register("dsh-memos", "zh-CN", DICT_ZH);
-					t = ctx.locale.bind("dsh-memos");
+					ctx.effect(() => {
+						const disposers: Array<() => void> = [];
+						try {
+							disposers.push(ctx.locale.register("dsh-memos", "en", DICT_EN));
+							disposers.push(ctx.locale.register("dsh-memos", "zh", DICT_ZH));
+							disposers.push(ctx.locale.register("dsh-memos", "zh-CN", DICT_ZH));
+							t = ctx.locale.bind("dsh-memos");
+						} catch (error) {
+							// Roll back whatever registered before the failure, then
+							// let the outer guard keep the panel alive.
+							for (const dispose of disposers) {
+								try { dispose(); } catch (rollbackError) {}
+							}
+							throw error;
+						}
+						return () => {
+							for (const dispose of disposers) {
+								try { dispose(); } catch (disposeError) {}
+							}
+						};
+					}, "dsh-memos: locale");
 				}
 			} catch (error) {
 				console.warn("[dsh-memos] locale registration failed:", error);

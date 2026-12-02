@@ -17,6 +17,7 @@ jobs:
         run: npm ci --legacy-peer-deps
       - run: npm run typecheck
       - run: npm run build
+      - run: npm test
       - name: Host entry import check
         run: node -e "import('./lib/index.js').then(m=>console.log('exports:',Object.keys(m).length))"
       - name: Pack dry-run

@@ -10,9 +10,9 @@ Read your self-hosted [memos](https://usememos.com) notes from DeepSeek Harness 
 - **memos_search** — keyword (content) and/or tag search; returns summaries (id, snippet, tags, time) with pagination and ordering.
 - **memos_list** — browse recent notes, newest first, with `pageToken` pagination.
 - **memos_get** — read one memo in full (content, tags, attachment list, timestamps).
-- **memos_config** — set `serverUrl` and `accessToken`; `reset: true` clears credentials.
+- **memos_config** — set `serverUrl` and `accessToken`; `reset: true` clears credentials. Changing `serverUrl` alone clears the stored PAT (an old token never follows a new host), so a new address needs a token in the same call.
 - **memos_status** — show configuration state and config path; never echoes the full token.
-- Credentials persist to `~/.dsh/dsh-memos.json` (mode 0600).
+- Credentials persist to `$DSH_HOME/dsh-memos.json` (default `~/.dsh`, mode 0600).
 - System-prompt announcement so agents know when to reach for this plugin.
 - **Read-only by design** — no write/update/delete capability, minimizing the blast radius of a leaked PAT.
 

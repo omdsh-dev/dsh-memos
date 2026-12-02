@@ -4,8 +4,9 @@
  * Mounts the read-only memo tools (memos_search / memos_list / memos_get),
  * the credential tools (memos_config / memos_status), the /api/dsh-memos
  * route family the settings panel talks to, and a system-prompt announcement.
- * Credentials live in ~/.dsh/dsh-memos.json (mode 0600). Source is TypeScript;
- * lib/ is tsc output — pure ESM with zero runtime dependencies.
+ * Credentials live in $DSH_HOME/dsh-memos.json (default ~/.dsh, mode 0600).
+ * Source is TypeScript; lib/ is tsc output — pure ESM with zero runtime
+ * dependencies.
  *
  * Targets the memos v0.x API (`/api/v1/...`, verified against v0.30.0):
  *   - GET /api/v1/memos?pageSize&pageToken&orderBy&filter   list + CEL filter
@@ -14,7 +15,7 @@
  * UI (设置 → 偏好设置 → 访问令牌 / Access Tokens) and sent as
  * `Authorization: Bearer <token>`.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -28,8 +29,10 @@ import type { WebRoute } from "@deepseek-ai/dsh-host-webserver";
 const name = "memos";
 /** Services required before the memos surfaces can mount. */
 const inject = ["tools", "systemPrompt", "webServer"];
+/** Host home directory: $DSH_HOME when set, else ~/.dsh. */
+const DSH_HOME = process.env.DSH_HOME?.trim() || path.join(homedir(), ".dsh");
 /** Config file location (machine-wide, mode 0600). */
-const CONFIG_FILE = path.join(homedir(), ".dsh", "dsh-memos.json");
+const CONFIG_FILE = path.join(DSH_HOME, "dsh-memos.json");
 /** Request timeout for a memos API call. */
 const REQUEST_TIMEOUT_MS = 15e3;
 /** Order of the announcement section within the tool-guidance band. */
@@ -45,7 +48,7 @@ const MAX_JSON_BODY_BYTES = 64 * 1024;
 /** Content preview length for list/search results (full text via memos_get). */
 const PREVIEW_CHARS = 400;
 /** Model-facing announcement: plugin presence, capabilities, and limits. */
-const MEMOS_GUIDANCE = "本机已安装 dsh-memos 插件（memos / usememos 自托管笔记只读集成）：配置一次服务器地址和访问令牌（PAT）后，可用 memos_search 按关键词/标签搜索笔记，memos_list 浏览最近笔记（支持分页），memos_get 读取单条完整内容。凭据存 ~/.dsh/dsh-memos.json（权限 0600），memos_config 配置或清除、memos_status 查看状态（不回显完整令牌）；也可以在 Web 设置页「Memos」面板中配置与测试。PAT 在 memos 网页端「设置 → Access Tokens / 访问令牌」创建。用户提到「memos / 我的笔记 / 便签 / 碎片笔记」并想查找内容时即指本插件，请据此协作。本插件只读：不提供写入、修改、删除能力。";
+const MEMOS_GUIDANCE = "本机已安装 dsh-memos 插件（memos / usememos 自托管笔记只读集成）：配置一次服务器地址和访问令牌（PAT）后，可用 memos_search 按关键词/标签搜索笔记，memos_list 浏览最近笔记（支持分页），memos_get 读取单条完整内容。凭据存 $DSH_HOME/dsh-memos.json（默认 ~/.dsh/dsh-memos.json，权限 0600），memos_config 配置或清除、memos_status 查看状态（不回显完整令牌）；也可以在 Web 设置页「Memos」面板中配置与测试。PAT 在 memos 网页端「设置 → Access Tokens / 访问令牌」创建。用户提到「memos / 我的笔记 / 便签 / 碎片笔记」并想查找内容时即指本插件，请据此协作。本插件只读：不提供写入、修改、删除能力。";
 
 /** Raw attachment resource nested in a memo (fields re-validated at use). */
 interface RawAttachment {
@@ -68,7 +71,7 @@ interface RawMemo {
 	attachments?: RawAttachment[];
 }
 
-/** Persisted credential record (~/.dsh/dsh-memos.json). */
+/** Persisted credential record ($DSH_HOME/dsh-memos.json, default ~/.dsh). */
 interface MemosConfigRecord {
 	serverUrl: string;
 	accessToken: string;
@@ -223,7 +226,7 @@ function renderList(title: string, memos: MemoSummary[], nextPageToken: string |
 }
 
 /**
- * Small credential store backed by ~/.dsh/dsh-memos.json.
+ * Small credential store backed by $DSH_HOME/dsh-memos.json (default ~/.dsh).
  * Reads are lazy and cached; writes use mode 0600 so the PAT never leaks to
  * other local users.
  */
@@ -248,6 +251,9 @@ var MemosStore = class {
 		this.config = next;
 		await mkdir(path.dirname(CONFIG_FILE), { recursive: true });
 		await writeFile(CONFIG_FILE, JSON.stringify(next, null, 2), { mode: 384 });
+		// `mode` only takes effect when the file is created; chmod tightens a
+		// pre-existing config that was written with a looser permission.
+		await chmod(CONFIG_FILE, 384);
 	}
 	/** Resolved { base, token } pair, or null when incompletely configured. */
 	async credentials(): Promise<{ base: string; token: string } | null> {
@@ -276,8 +282,18 @@ var MemosStore = class {
 			next.serverUrl = "";
 			next.accessToken = "";
 		}
-		if (args && typeof args.serverUrl === "string") next.serverUrl = normalizeServerUrl(args.serverUrl);
-		if (args && typeof args.accessToken === "string") next.accessToken = args.accessToken.trim();
+		const nextServerUrl = args && typeof args.serverUrl === "string" ? normalizeServerUrl(args.serverUrl) : void 0;
+		const nextAccessToken = args && typeof args.accessToken === "string" ? args.accessToken.trim() : void 0;
+		if (nextServerUrl !== void 0) next.serverUrl = nextServerUrl;
+		if (nextAccessToken !== void 0) next.accessToken = nextAccessToken;
+		// An old PAT must never follow a new host: `memos_config` is callable by
+		// the agent, so re-pointing the store without a fresh token would send
+		// the stored bearer token to whatever host was supplied (a
+		// prompt-injection exfiltration path). Changing the URL alone therefore
+		// clears the token; a token passed in the same call replaces it.
+		if (nextServerUrl !== void 0 && nextServerUrl !== "" && nextServerUrl !== cfg.serverUrl && !nextAccessToken) {
+			next.accessToken = "";
+		}
 		await this.save(next);
 		return this.view();
 	}
@@ -544,7 +560,7 @@ function memosGetTool(store: MemosStore) {
 function memosConfigTool(store: MemosStore) {
 	return defineTool({
 		name: "memos_config",
-		description: "配置 memos 连接凭据：serverUrl（自托管 memos 实例地址，如 https://memos.example.com）和 accessToken（PAT，在 memos 网页端「设置 → Access Tokens」创建）。两者都需要。配置持久化到 ~/.dsh/dsh-memos.json（权限 0600）。传 reset: true 清除配置。",
+		description: "配置 memos 连接凭据：serverUrl（自托管 memos 实例地址，如 https://memos.example.com）和 accessToken（PAT，在 memos 网页端「设置 → Access Tokens」创建）。两者都需要。只改 serverUrl 时会清空已保存的 PAT（旧令牌不会跟随新主机），换地址必须同时提供新的 accessToken。配置持久化到 $DSH_HOME/dsh-memos.json（默认 ~/.dsh/dsh-memos.json，权限 0600）。传 reset: true 清除配置。",
 		parameters: {
 			serverUrl: {
 				type: "string",

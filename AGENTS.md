@@ -73,7 +73,7 @@ AGENTS.md             this file
   host must remain the single runtime copy; vendoring them would split module
   identity and version-skew against the loader. The same packages are repeated
   in **devDependencies** (pinned to the host's bundled versions, currently
-  `0.2.1-rc.5`) so `tsc` and smoke tests resolve real types.
+  `0.2.2-rc.5`) so `tsc` and smoke tests resolve real types.
 - `dsh.bundle.patch` → `./cordis.patch.yml`; `dsh.client.inject` lists exactly
   the client services used; `dsh.client.platform: "web"`.
 - No `private` field; declare `publishConfig: { "access": "public" }` and
@@ -171,13 +171,16 @@ server into the workflow.
 
 ## 8. Registries (claim before use)
 
-| Registry | dsh-memos | dsh-gonic | dsh-web-skin | dsh-pi-models |
-|---|---|---|---|---|
-| systemPrompt order | 151 | 152 | — | — |
-| settings.section order | 301 | 302 | (theme picker, no section) | — |
-| tool prefix | `memos_` | `gonic_` | — | — |
-| route prefix | `/api/dsh-memos` | `/api/dsh-gonic` | — | — |
-| config file | `~/.dsh/dsh-memos.json` | `~/.dsh/dsh-gonic.json` | localStorage | pi credentials seam |
+| Registry | dsh-memos | dsh-gonic | dsh-web-skin | dsh-pi-models | dsh-s1-guard |
+|---|---|---|---|---|---|
+| systemPrompt order | 151 | 152 | — | — | — |
+| settings.section order | 301 | 302 | (theme picker, no section) | — | 303 |
+| sidebar.panellist order | — | 30 | — | — | — |
+| main panel key | — | `dsh-gonic` | — | — | — |
+| conversation.view order | — | — | — | — | 25 |
+| tool prefix | `memos_` | `gonic_` | — | — | — (hooks bash/pwsh) |
+| route prefix | `/api/dsh-memos` | `/api/dsh-gonic` | — | — | `/api/dsh-s1-guard` |
+| config file | `~/.dsh/dsh-memos.json` | `~/.dsh/dsh-gonic.json` | localStorage | pi credentials seam | `~/.dsh/dsh-s1-guard.json` |
 
 ## 9. Current exceptions and open questions
 
