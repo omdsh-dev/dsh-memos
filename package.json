@@ -1,6 +1,6 @@
 {
   "name": "dsh-memos",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "memos (usememos) read integration for DeepSeek Harness: configure your self-hosted memos server URL + personal access token, then let any agent search, list, and read your memos notes via memos_search / memos_list / memos_get",
   "type": "module",
   "main": "lib/index.js",
